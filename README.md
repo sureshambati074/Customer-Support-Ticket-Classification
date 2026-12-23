@@ -1,5 +1,12 @@
 # Customer Support Ticket Classification & Priority Prediction
 
+## 🚀 Live Demo
+
+Try the deployed application here:
+
+[Customer Support Ticket Classification - Live App](PASTE_YOUR_STREAMLIT_URL_HERE)
+
+
 ## Project Overview
 
 This project uses Natural Language Processing (NLP) and Machine Learning to classify customer support tickets into issue categories and predict their priority levels.
