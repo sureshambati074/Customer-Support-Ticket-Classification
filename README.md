@@ -4,7 +4,7 @@
 
 Try the deployed application here:
 
-[Customer Support Ticket Classification - Live App](PASTE_YOUR_STREAMLIT_URL_HERE)
+[Customer Support Ticket Classification - Live App](https://sureshambati074-customer-support-ticket-classificati-app-dqrmot.streamlit.app/)
 
 
 ## Project Overview
