@@ -3,437 +3,304 @@ import streamlit as st
 import pandas as pd
 import joblib
 import re
+from pathlib import Path
 
-# ==========================================
+
+# =========================================================
 # PAGE CONFIGURATION
-# ==========================================
+# =========================================================
 
 st.set_page_config(
-    page_title="TicketIQ | Support Intelligence",
+    page_title="Customer Support Ticket Classification",
     page_icon="🎫",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
 
-# ==========================================
-# PROFESSIONAL DESIGN
-# ==========================================
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+# =========================================================
+# CUSTOM THEME - NATIVE STREAMLIT ONLY
+# =========================================================
 
-html, body, [class*="css"] {
-    font-family: 'Inter', sans-serif;
-}
+st.title("🎫 Customer Support Ticket Classification")
 
-.stApp {
-    background-color: #F4F7FB;
-}
+st.caption(
+    "An AI-powered application to classify customer support tickets "
+    "into the appropriate issue categories."
+)
 
-.stApp .main {
-    color: #142541;
-}
-
-[data-testid="stSidebar"] {
-    background-color: #101D35;
-}
-
-[data-testid="stSidebar"] * {
-    color: white !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stRadio"] label {
-    background: #192B49;
-    padding: 12px;
-    border-radius: 8px;
-    margin-bottom: 6px;
-}
-
-.main-title {
-    color: #142541 !important;
-    font-size: 32px;
-    font-weight: 800;
-}
-
-.subtitle {
-    color: #68778D !important;
-    font-size: 14px;
-    margin-bottom: 25px;
-}
-
-.section-title {
-    color: #142541 !important;
-    font-size: 21px;
-    font-weight: 700;
-    margin-top: 20px;
-    margin-bottom: 12px;
-}
-
-.hero {
-    background: linear-gradient(120deg, #142541, #087F8C);
-    padding: 30px;
-    border-radius: 16px;
-    color: white;
-    margin-bottom: 25px;
-}
-
-.hero h1 {
-    color: white !important;
-    font-size: 30px;
-    font-weight: 800;
-}
-
-.hero p {
-    color: #E0F2F4 !important;
-    font-size: 15px;
-}
-
-.stMarkdown h1,
-.stMarkdown h2,
-.stMarkdown h3,
-.stMarkdown h4 {
-    color: #142541 !important;
-}
-
-.stMarkdown p,
-.stMarkdown li {
-    color: #52627A !important;
-}
-
-div[data-testid="stMetric"] {
-    background: white;
-    border: 1px solid #E4EAF2;
-    padding: 18px;
-    border-radius: 12px;
-    box-shadow: 0 2px 8px rgba(20, 37, 65, 0.04);
-}
-
-div[data-testid="stMetricLabel"] {
-    color: #68778D !important;
-}
-
-div[data-testid="stMetricValue"] {
-    color: #142541 !important;
-    font-weight: 700;
-}
-
-.stButton > button,
-.stFormSubmitButton > button {
-    background: #087F8C;
-    color: white !important;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 22px;
-    font-weight: 600;
-    min-height: 44px;
-}
-
-.stButton > button:hover,
-.stFormSubmitButton > button:hover {
-    background: #066B76;
-    color: white !important;
-}
-
-.stDownloadButton > button {
-    background: #142541;
-    color: white !important;
-    border-radius: 8px;
-    border: none;
-}
-
-div[data-testid="stForm"] {
-    background: white;
-    padding: 20px;
-    border: 1px solid #E4EAF2;
-    border-radius: 12px;
-}
-
-.stTextInput label,
-.stTextArea label,
-.stFileUploader label {
-    color: #142541 !important;
-}
-
-.stTextInput input,
-.stTextArea textarea {
-    color: #142541 !important;
-    background-color: white !important;
-    border: 1px solid #CBD5E1;
-}
-
-.stTextInput input::placeholder,
-.stTextArea textarea::placeholder {
-    color: #94A3B8 !important;
-}
-
-[data-testid="stDataFrame"] {
-    background: white;
-}
-
-.stProgress > div > div > div {
-    background-color: #087F8C;
-}
-</style>
-""", unsafe_allow_html=True)
+st.divider()
 
 
-# ==========================================
-# LOAD CATEGORY MODEL
-# ==========================================
+# =========================================================
+# LOAD TRAINED MODEL AND VECTORIZER
+# =========================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+MODEL_PATH = BASE_DIR / "models" / "category_model.pkl"
+VECTORIZER_PATH = BASE_DIR / "models" / "category_vectorizer.pkl"
+
 
 @st.cache_resource
-def load_category_model():
-    model = joblib.load("models/category_model.pkl")
-    vectorizer = joblib.load("models/category_vectorizer.pkl")
+def load_models():
+    model = joblib.load(MODEL_PATH)
+    vectorizer = joblib.load(VECTORIZER_PATH)
     return model, vectorizer
 
 
 try:
-    category_model, category_vectorizer = load_category_model()
+    model, vectorizer = load_models()
+    models_loaded = True
+
+except FileNotFoundError:
+    models_loaded = False
+    st.error(
+        "Model files not found. Please check that these files exist:\n\n"
+        "- models/category_model.pkl\n"
+        "- models/category_vectorizer.pkl"
+    )
 
 except Exception as e:
-    st.error("Unable to load the category model.")
-    st.code(str(e))
-    st.stop()
+    models_loaded = False
+    st.error(f"Error loading model files: {e}")
 
 
-# ==========================================
+# =========================================================
 # TEXT PREPROCESSING
-# ==========================================
+# =========================================================
 
-def prepare_ticket_text(subject, description):
+def preprocess_text(subject, description):
 
     text = str(subject) + " " + str(description)
 
     text = text.lower()
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text)
+    text = text.strip()
 
     return text
 
 
-# ==========================================
-# SIDEBAR
-# ==========================================
+# =========================================================
+# PREDICTION FUNCTION
+# =========================================================
 
-with st.sidebar:
+def predict_category(subject, description):
 
-    st.markdown("# 🎫 TicketIQ")
-    st.caption("CUSTOMER SUPPORT INTELLIGENCE")
+    text = preprocess_text(subject, description)
 
-    st.divider()
+    transformed_text = vectorizer.transform([text])
 
-    page = st.radio(
-        "NAVIGATION",
-        [
-            "Dashboard",
-            "Single Ticket",
-            "Batch Analysis"
-        ]
-    )
+    prediction = model.predict(transformed_text)[0]
 
-    st.divider()
+    confidence = None
 
-    st.markdown("### AI Model Information")
-    st.markdown("**Category Model:** Loaded")
-    st.markdown("**Text Processing:** TF-IDF")
-    st.markdown("**Classification:** 5 Categories")
+    if hasattr(model, "predict_proba"):
+        probabilities = model.predict_proba(transformed_text)[0]
+        confidence = float(max(probabilities)) * 100
 
-    st.divider()
-
-    st.caption("TicketIQ | Machine Learning Project")
+    return prediction, confidence
 
 
-# ==========================================
+# =========================================================
+# SIDEBAR NAVIGATION
+# =========================================================
+
+st.sidebar.title("Navigation")
+
+page = st.sidebar.radio(
+    "Select a page",
+    [
+        "Dashboard",
+        "Single Ticket",
+        "Batch Analysis"
+    ]
+)
+
+st.sidebar.divider()
+
+st.sidebar.caption(
+    "Customer Support Ticket Classification System"
+)
+
+
+# =========================================================
 # DASHBOARD
-# ==========================================
+# =========================================================
 
 if page == "Dashboard":
 
-    st.markdown("""
-    <div class="hero">
-        <h1>Customer Support Intelligence</h1>
-        <p>
-        Intelligent customer support ticket classification
-        using machine learning. Automatically identify ticket
-        categories to support efficient ticket management.
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.header("Dashboard")
 
-    st.markdown(
-        '<div class="main-title">Dashboard Overview</div>',
-        unsafe_allow_html=True
+    st.write(
+        "Welcome to the Customer Support Ticket Classification System. "
+        "This application uses a Machine Learning model to automatically "
+        "identify the issue category of customer support tickets."
     )
 
-    st.markdown(
-        '<div class="subtitle">Your centralized customer support classification platform.</div>',
-        unsafe_allow_html=True
-    )
+    st.divider()
 
-    c1, c2, c3 = st.columns(3)
-
-    c1.metric("Classification Models", "1")
-    c2.metric("Text Processing", "TF-IDF")
-    c3.metric("Prediction Modes", "2")
-
-    st.markdown(
-        '<div class="section-title">Platform Capabilities</div>',
-        unsafe_allow_html=True
-    )
-
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
 
     with col1:
-
-        st.markdown("### 🎯 Category Classification")
-
-        st.write(
-            "Automatically identify the category of customer "
-            "support tickets using a trained machine learning model."
-        )
-
-        st.markdown("### 📁 Batch Processing")
-
-        st.write(
-            "Upload multiple tickets through a CSV file "
-            "and classify them together."
+        st.metric(
+            label="Total Dataset Records",
+            value="20,000"
         )
 
     with col2:
-
-        st.markdown("### 🔍 Single Ticket Analysis")
-
-        st.write(
-            "Enter an individual ticket's subject and description "
-            "to obtain its predicted category."
+        st.metric(
+            label="Issue Categories",
+            value="5"
         )
 
-        st.markdown("### 📥 Export Results")
-
-        st.write(
-            "Download classified tickets in CSV format "
-            "for further analysis and reporting."
+    with col3:
+        st.metric(
+            label="Classification Model",
+            value="Logistic Regression"
         )
 
-    st.info(
-        "The application predicts ticket categories. "
-        "Predictions should be reviewed before important "
-        "customer-support decisions."
-    )
+    st.divider()
+
+    st.subheader("Available Features")
+
+    feature_col1, feature_col2 = st.columns(2)
+
+    with feature_col1:
+        st.markdown("### 🎫 Single Ticket Classification")
+
+        st.write(
+            "Enter an individual ticket subject and description "
+            "to predict its issue category."
+        )
+
+    with feature_col2:
+        st.markdown("### 📁 Batch Ticket Classification")
+
+        st.write(
+            "Upload a CSV file containing multiple customer support "
+            "tickets and classify them together."
+        )
+
+    st.divider()
+
+    st.subheader("Supported Issue Categories")
+
+    categories = [
+        "Technical",
+        "Billing",
+        "Account",
+        "General Inquiry",
+        "Fraud"
+    ]
+
+    category_cols = st.columns(5)
+
+    for col, category in zip(category_cols, categories):
+        with col:
+            st.info(category)
 
 
-# ==========================================
-# SINGLE TICKET PREDICTION
-# ==========================================
+# =========================================================
+# SINGLE TICKET CLASSIFICATION
+# =========================================================
 
 elif page == "Single Ticket":
 
-    st.markdown(
-        '<div class="main-title">Single Ticket Analysis</div>',
-        unsafe_allow_html=True
+    st.header("Single Ticket Classification")
+
+    st.write(
+        "Enter the ticket details below to predict the issue category."
     )
 
-    st.markdown(
-        '<div class="subtitle">Enter ticket information to predict its category.</div>',
-        unsafe_allow_html=True
-    )
-
-    with st.form("ticket_prediction_form"):
-
-        st.markdown("### Ticket Information")
+    with st.form("single_ticket_form"):
 
         ticket_subject = st.text_input(
             "Ticket Subject",
-            placeholder="Example: Unable to access my account"
+            placeholder="Enter ticket subject"
         )
 
         ticket_description = st.text_area(
             "Ticket Description",
-            height=180,
-            placeholder="Describe the customer's issue in detail..."
+            placeholder="Enter ticket description",
+            height=150
         )
 
-        submitted = st.form_submit_button(
-            "Analyze Ticket",
+        submit_ticket = st.form_submit_button(
+            "Classify Ticket",
             use_container_width=True
         )
 
-    if submitted:
+    if submit_ticket:
 
         if not ticket_subject.strip() or not ticket_description.strip():
 
             st.warning(
-                "Please enter both ticket subject and description."
+                "Please enter both the ticket subject and description."
             )
 
-        else:
+        elif models_loaded:
 
             try:
 
-                ticket_text = prepare_ticket_text(
+                prediction, confidence = predict_category(
                     ticket_subject,
                     ticket_description
                 )
 
-                features = category_vectorizer.transform(
-                    [ticket_text]
-                )
-
-                predicted_category = category_model.predict(
-                    features
-                )[0]
-
                 st.divider()
 
-                st.markdown("### Prediction Results")
+                st.subheader("Classification Result")
 
-                st.metric(
-                    "Predicted Category",
-                    str(predicted_category)
+                st.success(
+                    f"Predicted Category: {prediction}"
                 )
 
-                st.success("Ticket category prediction completed!")
+                if confidence is not None:
 
-                st.caption(
-                    "This is a machine learning prediction, "
-                    "not a guarantee of correctness."
-                )
+                    st.metric(
+                        label="Model Confidence",
+                        value=f"{confidence:.2f}%"
+                    )
 
             except Exception as e:
 
                 st.error(f"Prediction failed: {e}")
 
 
-# ==========================================
-# BATCH TICKET ANALYSIS
-# ==========================================
+# =========================================================
+# BATCH TICKET CLASSIFICATION
+# =========================================================
 
 elif page == "Batch Analysis":
 
-    st.markdown(
-        '<div class="main-title">Batch Ticket Analysis</div>',
-        unsafe_allow_html=True
-    )
+    st.header("Batch Ticket Classification")
 
-    st.markdown(
-        '<div class="subtitle">Classify multiple customer support tickets using a CSV file.</div>',
-        unsafe_allow_html=True
+    st.write(
+        "Upload a CSV file containing customer support tickets "
+        "to classify multiple tickets at once."
     )
-
-    st.markdown("### Upload Ticket Dataset")
 
     uploaded_file = st.file_uploader(
-        "Choose a CSV file",
-        type=["csv"],
-        help="Required columns: Ticket_Subject and Ticket_Description"
+        "Upload CSV File",
+        type=["csv"]
     )
 
     if uploaded_file is not None:
 
         try:
 
-            batch_df = pd.read_csv(uploaded_file)
+            input_df = pd.read_csv(uploaded_file)
+
+            st.subheader("Uploaded Dataset")
+
+            st.write(
+                f"Total records uploaded: {len(input_df):,}"
+            )
+
+            st.dataframe(
+                input_df.head(),
+                use_container_width=True
+            )
 
             required_columns = [
                 "Ticket_Subject",
@@ -441,8 +308,9 @@ elif page == "Batch Analysis":
             ]
 
             missing_columns = [
-                col for col in required_columns
-                if col not in batch_df.columns
+                column
+                for column in required_columns
+                if column not in input_df.columns
             ]
 
             if missing_columns:
@@ -452,110 +320,203 @@ elif page == "Batch Analysis":
                     + ", ".join(missing_columns)
                 )
 
-            elif batch_df.empty:
+            elif input_df.empty:
 
-                st.warning("The uploaded CSV contains no tickets.")
-
-            elif batch_df[required_columns].isnull().any().any():
-
-                st.error(
-                    "CSV contains missing ticket subjects "
-                    "or descriptions. Please correct them and upload again."
-                )
-
-            elif (
-                batch_df["Ticket_Subject"].astype(str).str.strip().eq("").any()
-                or
-                batch_df["Ticket_Description"].astype(str).str.strip().eq("").any()
-            ):
-
-                st.error(
-                    "CSV contains blank ticket subjects "
-                    "or descriptions."
-                )
+                st.warning("The uploaded CSV file is empty.")
 
             else:
-
-                st.markdown("### Dataset Preview")
-
-                c1, c2 = st.columns(2)
-
-                c1.metric("Total Tickets", len(batch_df))
-                c2.metric("Total Columns", len(batch_df.columns))
-
-                st.dataframe(
-                    batch_df.head(10),
-                    use_container_width=True
-                )
 
                 if st.button(
                     "Classify All Tickets",
                     use_container_width=True
                 ):
 
-                    try:
-
-                        batch_text = [
-                            prepare_ticket_text(subject, description)
-                            for subject, description in zip(
-                                batch_df["Ticket_Subject"],
-                                batch_df["Ticket_Description"]
-                            )
-                        ]
-
-                        features = category_vectorizer.transform(
-                            batch_text
-                        )
-
-                        result_df = batch_df.copy()
-
-                        result_df["Predicted_Category"] = (
-                            category_model.predict(features)
-                        )
-
-                        st.success(
-                            "Batch classification completed!"
-                        )
-
-                        st.markdown("### Classification Summary")
-
-                        category_counts = (
-                            result_df["Predicted_Category"]
-                            .value_counts()
-                        )
-
-                        for category, count in category_counts.items():
-
-                            st.metric(
-                                str(category),
-                                int(count)
-                            )
-
-                        st.markdown("### Classified Ticket Results")
-
-                        st.dataframe(
-                            result_df,
-                            use_container_width=True
-                        )
-
-                        csv_output = result_df.to_csv(
-                            index=False
-                        ).encode("utf-8")
-
-                        st.download_button(
-                            label="Download Classification Report",
-                            data=csv_output,
-                            file_name="ticket_predictions.csv",
-                            mime="text/csv",
-                            use_container_width=True
-                        )
-
-                    except Exception as e:
+                    if not models_loaded:
 
                         st.error(
-                            f"Batch classification failed: {e}"
+                            "Models are not loaded. "
+                            "Please check the model files."
                         )
+
+                    else:
+
+                        result_df = input_df.copy()
+
+                        # Validate ticket fields
+                        valid_rows = (
+                            result_df["Ticket_Subject"]
+                            .fillna("")
+                            .astype(str)
+                            .str.strip()
+                            .ne("")
+                            &
+                            result_df["Ticket_Description"]
+                            .fillna("")
+                            .astype(str)
+                            .str.strip()
+                            .ne("")
+                        )
+
+                        if not valid_rows.all():
+
+                            st.error(
+                                "Some rows have empty ticket subjects "
+                                "or descriptions. Please correct the CSV "
+                                "and upload it again."
+                            )
+
+                        else:
+
+                            try:
+
+                                # Prepare ticket text
+                                combined_text = (
+                                    result_df["Ticket_Subject"]
+                                    .astype(str)
+                                    + " "
+                                    + result_df["Ticket_Description"]
+                                    .astype(str)
+                                )
+
+                                combined_text = (
+                                    combined_text
+                                    .str.lower()
+                                    .str.replace(
+                                        r"\s+",
+                                        " ",
+                                        regex=True
+                                    )
+                                    .str.strip()
+                                )
+
+                                # Transform text
+                                transformed_data = (
+                                    vectorizer.transform(combined_text)
+                                )
+
+                                # Predict categories
+                                predictions = model.predict(
+                                    transformed_data
+                                )
+
+                                result_df["Predicted_Category"] = (
+                                    predictions
+                                )
+
+                                st.success(
+                                    "All tickets classified successfully!"
+                                )
+
+                                st.divider()
+
+                                # -------------------------------------
+                                # CLASSIFICATION SUMMARY
+                                # -------------------------------------
+
+                                st.markdown(
+                                    "### Classification Summary"
+                                )
+
+                                category_counts = (
+                                    result_df["Predicted_Category"]
+                                    .value_counts()
+                                )
+
+                                category_order = [
+                                    "Technical",
+                                    "Billing",
+                                    "Account",
+                                    "General Inquiry",
+                                    "Fraud"
+                                ]
+
+                                # Display category counts
+                                # Using native Streamlit components
+                                for start in range(
+                                    0,
+                                    len(category_order),
+                                    3
+                                ):
+
+                                    categories = category_order[
+                                        start:start + 3
+                                    ]
+
+                                    cols = st.columns(3)
+
+                                    for col, category in zip(
+                                        cols,
+                                        categories
+                                    ):
+
+                                        count = int(
+                                            category_counts.get(
+                                                category,
+                                                0
+                                            )
+                                        )
+
+                                        with col:
+
+                                            st.markdown(
+                                                f"**{category}**"
+                                            )
+
+                                            st.subheader(
+                                                f"{count:,}"
+                                            )
+
+                                st.divider()
+
+                                # -------------------------------------
+                                # CLASSIFIED TICKET RESULTS
+                                # -------------------------------------
+
+                                st.markdown(
+                                    "### Classified Ticket Results"
+                                )
+
+                                st.dataframe(
+                                    result_df,
+                                    use_container_width=True
+                                )
+
+                                # -------------------------------------
+                                # DOWNLOAD RESULTS
+                                # -------------------------------------
+
+                                csv_data = result_df.to_csv(
+                                    index=False
+                                ).encode("utf-8")
+
+                                st.download_button(
+                                    label="Download Classified Results",
+                                    data=csv_data,
+                                    file_name="ticket_predictions.csv",
+                                    mime="text/csv",
+                                    use_container_width=True
+                                )
+
+                            except Exception as e:
+
+                                st.error(
+                                    f"Classification failed: {e}"
+                                )
 
         except Exception as e:
 
-            st.error(f"Unable to read CSV file: {e}")
+            st.error(
+                f"Unable to read the uploaded CSV file: {e}"
+            )
+
+
+# =========================================================
+# FOOTER
+# =========================================================
+
+st.divider()
+
+st.caption(
+    "Customer Support Ticket Classification | "
+    "Machine Learning Project"
+)
